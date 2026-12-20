@@ -1,0 +1,9 @@
+{
+  "appId": "com.mosouat.altalib",
+  "appName": "موسوعة الطالب",
+  "webDir": "www",
+  "server": {
+    "url": "https://mosouat-altalib-v2.vercel.app",
+    "androidScheme": "https"
+  }
+}

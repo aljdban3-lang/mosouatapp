@@ -1,0 +1,19 @@
+{
+  "name": "mosouatapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "تطبيق أندرويد لموسوعة الطالب (Capacitor) — يفتح الموقع مباشرة",
+  "scripts": {
+    "assets": "bash scripts/make-assets.sh && npx capacitor-assets generate --android",
+    "sync": "npx cap sync android",
+    "apk": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0"
+  }
+}
