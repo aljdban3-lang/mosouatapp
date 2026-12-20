@@ -74,6 +74,15 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Patch Capacitor Android bridge for allowNavigation origins
+        run: |
+          set -e
+          python3 scripts/patch-capacitor-bridge.py
+          BRIDGE=node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/Bridge.java
+          grep -q "MOSOUAT_BRIDGE_ALLOWED_ORIGINS" "$BRIDGE"
+          grep -q "originRuleSets" "$BRIDGE"
+          echo "Bridge.java patched for allowNavigation origins"
+
       - name: Generate icon and splash sources from logo
         run: node scripts/make-assets.mjs
 
@@ -116,6 +125,22 @@ jobs:
               raise SystemExit('debug signingConfig patch failed')
           PY
           grep -n -A14 "MOSOUAT_STABLE_SIGNING" android/app/build.gradle
+
+      - name: Stamp app version from the run number
+        run: |
+          python3 - <<'PY'
+          import re
+          p = 'android/app/build.gradle'
+          s = open(p, encoding='utf-8').read()
+          run = ${{ github.run_number }}
+          s2 = re.sub(r'versionCode\s+\d+', f'versionCode {run}', s, count=1)
+          s2 = re.sub(r'versionName\s+"[^"]*"', f'versionName "1.0.{run}"', s2, count=1)
+          if f'versionCode {run}' not in s2 or f'versionName "1.0.{run}"' not in s2:
+              raise SystemExit('versionCode/versionName not patched in ' + p)
+          open(p, 'w', encoding='utf-8').write(s2)
+          print(f'app version 1.0.{run} (versionCode {run})')
+          PY
+          grep -n -E "versionCode|versionName" android/app/build.gradle | head -5
 
       - name: Generate Capacitor assets (apply to Android project)
         run: npx capacitor-assets generate --android || true
@@ -201,7 +226,9 @@ jobs:
           name: موسوعة الطالب APK ${{ github.run_number }}
           body: |
             نسخة تجريبية (debug) من تطبيق أندرويد لموسوعة الطالب.
+            إصدار التطبيق: 1.0.${{ github.run_number }} (يظهر في إعدادات الهاتف ← التطبيقات ← موسوعة الطالب ← الإصدار).
             التطبيق يفتح https://mosouat-altalib-v2.vercel.app مباشرة، لذا أي تحديث على الموقع يظهر في التطبيق تلقائيًا.
+            هذه النسخة تُظهر قائمة المشاركة الحقيقية وتفتح المعاينة والتنزيل داخل التطبيق على صفحات الخزنة أيضًا.
             التوقيع صار ثابتًا: هذه النسخة تُثبَّت فوق النسخة القديمة كتحديث دون حذف التطبيق.
             بصمة شهادة التوقيع (SHA-256): ${{ steps.cert.outputs.cert }}
           files: android/app/build/outputs/apk/debug/app-debug.apk
