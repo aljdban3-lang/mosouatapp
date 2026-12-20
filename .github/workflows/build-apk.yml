@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -119,18 +123,24 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Verify Share plugin is synced
+      - name: Verify Capacitor plugins are synced
         run: |
           set -e
           PLUGINS=android/app/src/main/assets/capacitor.plugins.json
           cat "$PLUGINS"
           grep -q '"@capacitor/share"' "$PLUGINS"
+          grep -q '"@capacitor/browser"' "$PLUGINS"
 
       - name: Build debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug; then exit 0; fi
+            echo "Gradle attempt $attempt failed; retrying in 25s"
+            sleep 25
+          done
+          exit 1
 
       - name: Verify APK signature and zipalign
         id: cert
