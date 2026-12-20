@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,6 +41,32 @@ jobs:
             "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null 2>&1 || true
           fi
 
+      - name: Ensure stable signing keystore
+        run: |
+          set -e
+          KS=android-keystore/mosouat.jks
+          PROPS=android-keystore/keystore.properties
+          if [ ! -f "$KS" ]; then
+            echo "No keystore in repo; generating a stable one"
+            mkdir -p android-keystore
+            keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 -alias mosouat -keyalg RSA -keysize 2048 -validity 10000 -storepass mosouat2026 -keypass mosouat2026 -dname "CN=Mosouat Altalib, O=Mosouat, C=YE"
+            printf 'storeFile=mosouat.jks\nstorePassword=mosouat2026\nkeyAlias=mosouat\nkeyPassword=mosouat2026\n' > "$PROPS"
+          else
+            echo "Using the committed keystore: $KS"
+          fi
+          keytool -list -v -keystore "$KS" -storepass mosouat2026 -alias mosouat | grep -E "Alias name|Owner:|SHA256:" || true
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            if ! git ls-files --error-unmatch "$KS" >/dev/null 2>&1 || ! git ls-files --error-unmatch "$PROPS" >/dev/null 2>&1; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add "$KS" "$PROPS"
+              if ! git diff --cached --quiet; then
+                git commit -m "تثبيت مفتاح توقيع التطبيق (keystore) لتفعيل التحديث فوق النسخة القديمة [skip ci]"
+                git push origin HEAD:main
+              fi
+            fi
+          fi
+
       - name: Install dependencies
         run: npm install
 
@@ -50,6 +78,40 @@ jobs:
 
       - name: Add Android platform
         run: npx cap add android
+
+      - name: Configure stable signing for debug APK
+        run: |
+          python3 - <<'PY'
+          import re
+          p = 'android/app/build.gradle'
+          s = open(p, encoding='utf-8').read()
+          if 'MOSOUAT_STABLE_SIGNING' not in s:
+              block = (
+                  "    // MOSOUAT_STABLE_SIGNING: sign debug APK with the committed keystore so new APKs install over old ones\n"
+                  "    def mosouatProps = new Properties()\n"
+                  "    def mosouatPropsFile = rootProject.file(\"../android-keystore/keystore.properties\")\n"
+                  "    if (mosouatPropsFile.exists()) { mosouatPropsFile.withInputStream { mosouatProps.load(it) } }\n"
+                  "    signingConfigs {\n"
+                  "        debug {\n"
+                  "            storeFile rootProject.file(\"../android-keystore/mosouat.jks\")\n"
+                  "            storePassword mosouatProps.getProperty(\"storePassword\", \"mosouat2026\")\n"
+                  "            keyAlias mosouatProps.getProperty(\"keyAlias\", \"mosouat\")\n"
+                  "            keyPassword mosouatProps.getProperty(\"keyPassword\", \"mosouat2026\")\n"
+                  "        }\n"
+                  "    }\n"
+              )
+              m = re.search(r'buildTypes\s*\{', s)
+              if not m:
+                  raise SystemExit('buildTypes block not found in ' + p)
+              s = s[:m.start()] + block + s[m.start():]
+              m2 = re.search(r'buildTypes\s*\{', s)
+              s = s[:m2.end()] + "\n        debug {\n            signingConfig signingConfigs.debug\n        }" + s[m2.end():]
+              open(p, 'w', encoding='utf-8').write(s)
+              print('patched ' + p)
+          if 'signingConfig signingConfigs.debug' not in s:
+              raise SystemExit('debug signingConfig patch failed')
+          PY
+          grep -n -A14 "MOSOUAT_STABLE_SIGNING" android/app/build.gradle
 
       - name: Generate Capacitor assets (apply to Android project)
         run: npx capacitor-assets generate --android || true
@@ -63,11 +125,55 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Verify APK signature and zipalign
+        id: cert
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT=$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          echo "build-tools: $BT"
+          if [ -z "$BT" ] || [ ! -d "$BT" ]; then
+            echo "::error::build-tools not found under $SDK"
+            exit 1
+          fi
+          if ! "$BT/zipalign" -c 4 "$APK" >/dev/null 2>&1; then
+            echo "APK not zipaligned; aligning and re-signing with the stable keystore"
+            "$BT/zipalign" -f -p 4 "$APK" "$APK.aligned"
+            "$BT/apksigner" sign --ks android-keystore/mosouat.jks --ks-pass pass:mosouat2026 --ks-key-alias mosouat --key-pass pass:mosouat2026 --out "$APK" "$APK.aligned"
+            rm -f "$APK.aligned" "$APK.idsig"
+          fi
+          "$BT/zipalign" -c 4 "$APK" >/dev/null
+          echo "zipalign: OK"
+          "$BT/apksigner" verify --print-certs "$APK" | tee cert.txt
+          APK_CERT=$(grep -m1 'certificate SHA-256 digest' cert.txt | sed 's/.*: //' | tr -d ' ' | tr 'a-f' 'A-F')
+          KS_CERT=$(keytool -list -v -keystore android-keystore/mosouat.jks -storepass mosouat2026 -alias mosouat | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':' | tr -d ' ' | tr 'a-f' 'A-F')
+          APK_FILE_SHA=$(sha256sum "$APK" | awk '{print $1}')
+          echo "APK certificate SHA-256: $APK_CERT"
+          echo "Keystore certificate SHA-256: $KS_CERT"
+          echo "APK file SHA-256: $APK_FILE_SHA"
+          if [ -z "$APK_CERT" ] || [ "$APK_CERT" != "$KS_CERT" ]; then
+            echo "::error::APK is not signed with the committed keystore"
+            exit 1
+          fi
+          echo "cert=$APK_CERT" >> "$GITHUB_OUTPUT"
+          echo "apk_sha=$APK_FILE_SHA" >> "$GITHUB_OUTPUT"
+          printf 'APK certificate SHA-256: %s\nKeystore certificate SHA-256: %s\nAPK file SHA-256: %s\n' "$APK_CERT" "$KS_CERT" "$APK_FILE_SHA" > android/app/build/outputs/apk/debug/app-debug.cert.txt
+          {
+            echo "### توقيع APK"
+            echo ""
+            echo "- SHA-256 لشهادة التطبيق: \`$APK_CERT\`"
+            echo "- SHA-256 لمفتاح keystore: \`$KS_CERT\` (مطابق)"
+            echo "- SHA-256 لملف APK: \`$APK_FILE_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: mosouat-altalib.apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/app-debug.cert.txt
           if-no-files-found: error
 
       - name: Create GitHub Release (manual runs)
@@ -79,6 +185,8 @@ jobs:
           body: |
             نسخة تجريبية (debug) من تطبيق أندرويد لموسوعة الطالب.
             التطبيق يفتح https://mosouat-altalib-v2.vercel.app مباشرة، لذا أي تحديث على الموقع يظهر في التطبيق تلقائيًا.
+            التوقيع صار ثابتًا: هذه النسخة تُثبَّت فوق النسخة القديمة كتحديث دون حذف التطبيق.
+            بصمة شهادة التوقيع (SHA-256): ${{ steps.cert.outputs.cert }}
           files: android/app/build/outputs/apk/debug/app-debug.apk
           make_latest: true
         env:
