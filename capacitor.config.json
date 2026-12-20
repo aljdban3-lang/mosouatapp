@@ -4,6 +4,11 @@
   "webDir": "www",
   "server": {
     "url": "https://mosouat-altalib-v2.vercel.app",
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "allowNavigation": [
+      "mosouat-altalib-v2.vercel.app",
+      "khaznat-altalib.vercel.app",
+      "pub-d4294e2e0448441186123aa3fb241b17.r2.dev"
+    ]
   }
 }
