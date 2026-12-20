@@ -4,7 +4,7 @@
   "private": true,
   "description": "تطبيق أندرويد لموسوعة الطالب (Capacitor) — يفتح الموقع مباشرة",
   "scripts": {
-    "assets": "bash scripts/make-assets.sh && npx capacitor-assets generate --android",
+    "assets": "node scripts/make-assets.mjs && npx capacitor-assets generate --android",
     "sync": "npx cap sync android",
     "apk": "cd android && ./gradlew assembleDebug"
   },
@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^7.0.0"
+    "@capacitor/cli": "^7.0.0",
+    "sharp": "^0.33.5"
   }
 }

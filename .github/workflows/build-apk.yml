@@ -43,7 +43,7 @@ jobs:
         run: npm install
 
       - name: Generate icon and splash sources from logo
-        run: bash scripts/make-assets.sh
+        run: node scripts/make-assets.mjs
 
       - name: Generate Capacitor assets (before platform)
         run: npx capacitor-assets generate --android || true

@@ -13,7 +13,7 @@ https://mosouat-altalib-v2.vercel.app
 يُبنى تلقائيًا عبر GitHub Actions (ملف `.github/workflows/build-apk.yml`) عند كل دفع إلى `main` أو عند تشغيله يدويًا:
 
 1. تثبيت الحزم (`npm install`).
-2. توليد الأيقونة وشاشة البداية من شعار «موسوعة الطالب»: يجلب البناء شعار الخزنة الرسمي من `https://khaznat-altalib.vercel.app/logo-stamp.png` ثم ينتج منه الصور (`scripts/make-assets.sh` ثم `capacitor-assets`).
+2. توليد الأيقونة وشاشة البداية من شعار «موسوعة الطالب»: يجلب البناء شعار الخزنة الرسمي من `https://khaznat-altalib.vercel.app/logo-stamp.png` ثم ينتج منه الصور (`scripts/make-assets.mjs` ثم `capacitor-assets`).
 3. إضافة مشروع أندرويد (`npx cap add android`) ومزامنته.
 4. بناء ملف APK تجريبي (`./gradlew assembleDebug`).
 5. رفع الملف كـ Artifact باسم `mosouat-altalib.apk`، وعند التشغيل اليدوي يُنشأ إصدار (Release) بوسم `apk-<رقم التشغيل>` ويُرفق به ملف APK.
@@ -29,8 +29,8 @@ https://mosouat-altalib-v2.vercel.app
 ## الملفات
 
 - `capacitor.config.json` — إعدادات Capacitor (المعرّف، الاسم، رابط الموقع).
-- `package.json` — حزم Capacitor و`@capacitor/assets`.
+- `package.json` — حزم Capacitor و`@capacitor/assets` و`sharp`.
 - `www/index.html` — صفحة بداية بسيطة.
-- `scripts/make-assets.sh` — توليد صور الأيقونة وشاشة البداية.
+- `scripts/make-assets.mjs` — توليد صور الأيقونة وشاشة البداية.
 - `assets/` — شعار موسوعة الطالب والأيقونة وشاشة البداية.
 - `.github/workflows/build-apk.yml` — خط البناء التلقائي.
