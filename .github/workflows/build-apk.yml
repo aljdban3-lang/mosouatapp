@@ -119,6 +119,13 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Verify Share plugin is synced
+        run: |
+          set -e
+          PLUGINS=android/app/src/main/assets/capacitor.plugins.json
+          cat "$PLUGINS"
+          grep -q '"@capacitor/share"' "$PLUGINS"
+
       - name: Build debug APK
         run: |
           cd android
